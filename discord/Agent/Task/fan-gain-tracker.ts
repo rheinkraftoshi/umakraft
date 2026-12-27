@@ -102,7 +102,20 @@ function readLocalTrackerState(): FanGainSnapshot | null {
 
 export async function readTrackerState(cfg: AppConfig): Promise<FanGainSnapshot | null> {
   const local = readLocalTrackerState();
-  if (local) return local;
+  if (local) {
+    if (hasTursoConfig(cfg)) {
+      try {
+        const key = fanGainTrackerCacheKey(local.circleId);
+        const existing = await readCacheEntry<unknown>(cfg, key);
+        if (!existing) {
+          await writeCacheEntry(cfg, key, local, { updatedAt: local.capturedAt });
+        }
+      } catch (err) {
+        log.warn('could not mirror local tracker state to Turso:', err);
+      }
+    }
+    return local;
+  }
   if (!hasTursoConfig(cfg)) return null;
 
   try {
