@@ -1,0 +1,7 @@
+.env
+node_modules/
+dist/
+discord/account-links/account-links.json
+discord/account-links/*.tmp
+discord/Agent/Task/fan-gain-tracker-state.json
+discord/Agent/Task/*.tmp
