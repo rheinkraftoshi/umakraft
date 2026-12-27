@@ -4,6 +4,7 @@
 import { createClient, type Client } from '@libsql/client';
 import type { AppConfig } from '../../app-runtime/config';
 import { Logger } from '../../app-runtime/logger';
+import { tursoFetch } from './turso-fetch';
 
 const log = Logger('turso');
 const clients = new WeakMap<AppConfig, Client>();
@@ -20,6 +21,8 @@ export function createTursoClient(cfg: AppConfig): Client {
   return createClient({
     url,
     authToken: authToken || undefined,
+    // Avoid Render's global fetch/undici; use node:https forced to IPv4.
+    fetch: tursoFetch,
   });
 }
 

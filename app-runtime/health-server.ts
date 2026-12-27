@@ -20,6 +20,8 @@ export async function startHealthServer(port: number): Promise<HealthServer> {
         status: 'ok',
         uptimeSeconds: Math.floor(process.uptime()),
         timestamp: new Date().toISOString(),
+        commit: process.env.RENDER_GIT_COMMIT ?? null,
+        node: process.version,
       });
       res.writeHead(200, {
         'Content-Type': 'application/json; charset=utf-8',
