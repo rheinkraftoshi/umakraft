@@ -7,6 +7,11 @@ import { Logger } from '../../../../app-runtime/logger';
 import { createLilyRouter, type LilyAiRouter } from '../../LilyAi/lily';
 import { renderTemplate } from '../message-template';
 import { replyToMessage } from '../reply';
+import { askWithPersistentChat } from '../chat-context';
+import {
+  createChatTopicStore,
+  type ChatTopicStore,
+} from '../../../../integration/turso/chat-topic-store';
 
 const log = Logger('discord-dm');
 
@@ -14,6 +19,7 @@ export async function handleDmMessage(
   message: Message,
   cfg: AppConfig,
   router: LilyAiRouter = createLilyRouter(cfg),
+  chatStore: ChatTopicStore | null = createChatTopicStore(cfg),
 ): Promise<void> {
   if (message.author.bot) return;
   if (message.channel.type !== ChannelType.DM) return;
@@ -23,11 +29,11 @@ export async function handleDmMessage(
 
   try {
     await message.channel.sendTyping().catch(() => undefined);
-    const answer = (await router.ask(prompt)).trim();
-    await replyToMessage(
-      message,
-      answer || 'Lily has nothing to say right now (｡•́︿•̀｡)',
-    );
+    const answer = await askWithPersistentChat(router, chatStore, {
+      discordUserId: message.author.id,
+      prompt,
+    });
+    await replyToMessage(message, answer);
   } catch (err) {
     log.error('dm message failed for user %s:', message.author.id, err);
     await replyToMessage(
@@ -41,8 +47,9 @@ export async function handleDmMessage(
 
 export function registerDmHandler(client: Client, cfg: AppConfig): void {
   const router = createLilyRouter(cfg);
+  const chatStore = createChatTopicStore(cfg);
   client.on('messageCreate', (message: Message) => {
     if (message.channel.type !== ChannelType.DM) return;
-    void handleDmMessage(message, cfg, router);
+    void handleDmMessage(message, cfg, router, chatStore);
   });
 }

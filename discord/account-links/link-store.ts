@@ -1,136 +1,220 @@
-// Persistent Discord ↔ uma.moe trainer link registry.
-// Stored as a small JSON file so links survive restarts without a database.
+// Persistent Discord ↔ uma.moe trainer account links stored in Turso.
 
-import fs from 'node:fs';
-import path from 'node:path';
+import type { Row } from '@libsql/client';
+import type { AppConfig } from '../../app-runtime/config';
+import { ensureTursoSchema } from '../../integration/turso/turso-schema';
+import { getTursoClient } from '../../integration/turso/turso-client';
 
 export interface AccountLink {
   discordUserId: string;
-  /** uma.moe viewer_id / trainer account ID, stored as a decimal string. */
   trainerId: string;
   trainerName: string;
   linkedAt: string;
 }
 
+export type LinkAccountStatus = 'created' | 'updated' | 'unchanged';
+
 export type LinkAccountResult =
   | {
       ok: true;
-      status: 'created' | 'updated' | 'unchanged';
+      status: LinkAccountStatus;
       link: AccountLink;
+      /** Previous trainer ID when this Discord user relinked to a new trainer. */
       replacedTrainerId?: string;
     }
   | {
       ok: false;
       reason: 'trainer_already_linked';
-      linkedDiscordUserId: string;
+      existing: AccountLink;
     };
 
-export const ACCOUNT_LINK_STORE_PATH = path.resolve(
-  process.cwd(),
-  'discord',
-  'account-links',
-  'account-links.json',
-);
-
-function readLinks(): AccountLink[] {
-  try {
-    const raw = fs.readFileSync(ACCOUNT_LINK_STORE_PATH, 'utf8');
-    const parsed: unknown = JSON.parse(raw);
-    if (!Array.isArray(parsed)) throw new Error('Account link store must contain a JSON array');
-    return parsed as AccountLink[];
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
-    throw err;
-  }
-}
-
-function writeLinks(links: AccountLink[]): void {
-  fs.mkdirSync(path.dirname(ACCOUNT_LINK_STORE_PATH), { recursive: true });
-  const tempPath = `${ACCOUNT_LINK_STORE_PATH}.${process.pid}.tmp`;
-  fs.writeFileSync(tempPath, `${JSON.stringify(links, null, 2)}\n`, 'utf8');
-  fs.renameSync(tempPath, ACCOUNT_LINK_STORE_PATH);
-}
-
-export function getAccountLinkByDiscordUser(discordUserId: string): AccountLink | null {
-  return readLinks().find((link) => link.discordUserId === discordUserId) ?? null;
-}
-
-export function getAccountLinkByTrainerId(trainerId: string): AccountLink | null {
-  return readLinks().find((link) => link.trainerId === trainerId) ?? null;
-}
-
-export function getTrainerIdForDiscordUser(discordUserId: string): string | null {
-  return getAccountLinkByDiscordUser(discordUserId)?.trainerId ?? null;
-}
-
-export function getDiscordUserForTrainerId(trainerId: string): string | null {
-  return getAccountLinkByTrainerId(trainerId)?.discordUserId ?? null;
-}
-
-export function linkAccount(input: {
+export interface LinkAccountInput {
   discordUserId: string;
   trainerId: string;
   trainerName: string;
-}): LinkAccountResult {
-  const normalized = {
-    discordUserId: input.discordUserId.trim(),
-    trainerId: input.trainerId.trim(),
-    trainerName: input.trainerName.trim(),
+}
+
+function rowToLink(row: Row): AccountLink {
+  return {
+    discordUserId: String(row.discord_user_id),
+    trainerId: String(row.trainer_id),
+    trainerName: String(row.trainer_name),
+    linkedAt: String(row.linked_at),
   };
-  if (!normalized.discordUserId) throw new Error('discordUserId is required');
-  if (!/^\d+$/.test(normalized.trainerId)) throw new Error('trainerId must be numeric');
-  if (!normalized.trainerName) throw new Error('trainerName is required');
+}
 
-  const links = readLinks();
-  const trainerOwner = links.find(
-    (link) =>
-      link.trainerId === normalized.trainerId &&
-      link.discordUserId !== normalized.discordUserId,
-  );
-  if (trainerOwner) {
-    return {
-      ok: false,
-      reason: 'trainer_already_linked',
-      linkedDiscordUserId: trainerOwner.discordUserId,
-    };
-  }
+function normalizeInput(input: LinkAccountInput): LinkAccountInput {
+  const discordUserId = input.discordUserId.trim();
+  const trainerId = input.trainerId.trim();
+  const trainerName = input.trainerName.trim();
+  if (!discordUserId) throw new Error('discordUserId is required');
+  if (!trainerId) throw new Error('trainerId is required');
+  if (!trainerName) throw new Error('trainerName is required');
+  return { discordUserId, trainerId, trainerName };
+}
 
-  const existing = links.find((link) => link.discordUserId === normalized.discordUserId);
+async function readyClient(cfg: AppConfig) {
+  const client = getTursoClient(cfg);
+  await ensureTursoSchema(client);
+  return client;
+}
+
+export async function getAccountLinkByDiscordUser(
+  cfg: AppConfig,
+  discordUserId: string,
+): Promise<AccountLink | null> {
+  const client = await readyClient(cfg);
+  const result = await client.execute({
+    sql: `SELECT discord_user_id, trainer_id, trainer_name, linked_at
+          FROM account_links WHERE discord_user_id = ? LIMIT 1`,
+    args: [discordUserId.trim()],
+  });
+  return result.rows[0] ? rowToLink(result.rows[0]) : null;
+}
+
+export async function getAccountLinkByTrainerId(
+  cfg: AppConfig,
+  trainerId: string,
+): Promise<AccountLink | null> {
+  const client = await readyClient(cfg);
+  const result = await client.execute({
+    sql: `SELECT discord_user_id, trainer_id, trainer_name, linked_at
+          FROM account_links WHERE trainer_id = ? LIMIT 1`,
+    args: [trainerId.trim()],
+  });
+  return result.rows[0] ? rowToLink(result.rows[0]) : null;
+}
+
+export async function getTrainerIdForDiscordUser(
+  cfg: AppConfig,
+  discordUserId: string,
+): Promise<string | null> {
+  return (await getAccountLinkByDiscordUser(cfg, discordUserId))?.trainerId ?? null;
+}
+
+export async function getDiscordUserForTrainerId(
+  cfg: AppConfig,
+  trainerId: string,
+): Promise<string | null> {
+  return (await getAccountLinkByTrainerId(cfg, trainerId))?.discordUserId ?? null;
+}
+
+export async function linkAccount(
+  cfg: AppConfig,
+  input: LinkAccountInput,
+): Promise<LinkAccountResult> {
+  const normalized = normalizeInput(input);
+  const client = await readyClient(cfg);
+
+  const existingResult = await client.execute({
+    sql: `SELECT discord_user_id, trainer_id, trainer_name, linked_at
+          FROM account_links WHERE discord_user_id = ? LIMIT 1`,
+    args: [normalized.discordUserId],
+  });
+  const existingRow = existingResult.rows[0];
+  const existing = existingRow ? rowToLink(existingRow) : null;
 
   if (existing && existing.trainerId === normalized.trainerId) {
     if (existing.trainerName === normalized.trainerName) {
       return { ok: true, status: 'unchanged', link: existing };
     }
-    const updated: AccountLink = { ...existing, trainerName: normalized.trainerName };
-    writeLinks(links.map((link) => (link.discordUserId === existing.discordUserId ? updated : link)));
-    return { ok: true, status: 'updated', link: updated };
-  }
-
-  const link: AccountLink = {
-    ...normalized,
-    linkedAt: new Date().toISOString(),
-  };
-
-  if (existing) {
-    writeLinks(
-      links.map((stored) => (stored.discordUserId === normalized.discordUserId ? link : stored)),
-    );
+    await client.execute({
+      sql: `UPDATE account_links SET trainer_name = ? WHERE discord_user_id = ?`,
+      args: [normalized.trainerName, normalized.discordUserId],
+    });
     return {
       ok: true,
-      status: 'updated',
-      link,
-      replacedTrainerId: existing.trainerId,
+      status: 'unchanged',
+      link: { ...existing, trainerName: normalized.trainerName },
     };
   }
 
-  writeLinks([...links, link]);
-  return { ok: true, status: 'created', link };
+  const ownerResult = await client.execute({
+    sql: `SELECT discord_user_id, trainer_id, trainer_name, linked_at
+          FROM account_links WHERE trainer_id = ? LIMIT 1`,
+    args: [normalized.trainerId],
+  });
+  const ownerRow = ownerResult.rows[0];
+  if (ownerRow) {
+    return {
+      ok: false,
+      reason: 'trainer_already_linked',
+      existing: rowToLink(ownerRow),
+    };
+  }
+
+  const linkedAt = new Date().toISOString();
+  const link: AccountLink = {
+    discordUserId: normalized.discordUserId,
+    trainerId: normalized.trainerId,
+    trainerName: normalized.trainerName,
+    linkedAt,
+  };
+
+  try {
+    if (existing) {
+      await client.execute({
+        sql: `UPDATE account_links
+              SET trainer_id = ?, trainer_name = ?, linked_at = ?
+              WHERE discord_user_id = ?`,
+        args: [
+          link.trainerId,
+          link.trainerName,
+          link.linkedAt,
+          link.discordUserId,
+        ],
+      });
+      return {
+        ok: true,
+        status: 'updated',
+        link,
+        replacedTrainerId: existing.trainerId,
+      };
+    }
+
+    await client.execute({
+      sql: `INSERT INTO account_links
+              (discord_user_id, trainer_id, trainer_name, linked_at)
+            VALUES (?, ?, ?, ?)`,
+      args: [
+        link.discordUserId,
+        link.trainerId,
+        link.trainerName,
+        link.linkedAt,
+      ],
+    });
+    return { ok: true, status: 'created', link };
+  } catch (err) {
+    // Handle a unique trainer_id race by reporting the winning link.
+    const retryOwner = await client.execute({
+      sql: `SELECT discord_user_id, trainer_id, trainer_name, linked_at
+            FROM account_links WHERE trainer_id = ? LIMIT 1`,
+      args: [normalized.trainerId],
+    });
+    const retryRow = retryOwner.rows[0];
+    if (retryRow) {
+      return {
+        ok: false,
+        reason: 'trainer_already_linked',
+        existing: rowToLink(retryRow),
+      };
+    }
+    throw err;
+  }
 }
 
-export function unlinkAccount(discordUserId: string): AccountLink | null {
-  const links = readLinks();
-  const existing = links.find((link) => link.discordUserId === discordUserId) ?? null;
+export async function unlinkAccount(
+  cfg: AppConfig,
+  discordUserId: string,
+): Promise<AccountLink | null> {
+  const userId = discordUserId.trim();
+  const existing = await getAccountLinkByDiscordUser(cfg, userId);
   if (!existing) return null;
-  writeLinks(links.filter((link) => link.discordUserId !== discordUserId));
+
+  const client = await readyClient(cfg);
+  await client.execute({
+    sql: `DELETE FROM account_links WHERE discord_user_id = ?`,
+    args: [userId],
+  });
   return existing;
 }

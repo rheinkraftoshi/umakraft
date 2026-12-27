@@ -16,7 +16,9 @@ import { registerInteractionCreateEvent } from './events/interaction-create';
 import { sendNotification } from './channel/notify-channel';
 import { suppressFanGainTrackerMentions } from './channel/fan-gain-tracker-channel';
 import { registerDmHandler } from './Agent/communication/Dm/dm';
+import { registerReplyMentionHandler } from './Agent/communication/reply-mention';
 import { FanGainTracker } from './Agent/Task/fan-gain-tracker';
+import { closeTursoClient } from '../integration/turso/turso-client';
 
 export class DiscordGateway {
   private log = Logger('discord');
@@ -56,6 +58,7 @@ export class DiscordGateway {
     registerReadyEvent(this.client, () => this.registerCommands());
     registerMessageCreateEvent(this.client, this.cfg);
     registerDmHandler(this.client, this.cfg);
+    registerReplyMentionHandler(this.client, this.cfg);
     registerInteractionCreateEvent(this.client, this.cfg);
 
     await this.client.login(this.cfg.discord.token);
@@ -70,6 +73,7 @@ export class DiscordGateway {
     this.fanGainTracker = null;
     await this.client?.destroy();
     this.client = null;
+    await closeTursoClient(this.cfg);
   }
 
   private async registerCommands(): Promise<void> {

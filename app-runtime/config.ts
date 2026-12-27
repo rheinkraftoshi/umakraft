@@ -35,10 +35,14 @@ export class Config {
       lily: {
         routerUrl: str('LILY_ROUTER_URL', 'http://localhost:8080/v1'),
         apiKey: str('LILY_ROUTER_API_KEY'),
-        model: str('LILY_MODEL_NAME', 'lily'),
+        model: str('LILY_MODEL_NAME', 'auto'),
       },
       agentWakeMs: num('AGENT_WAKE_MS', 30_000),
       logLevel: str('LOG_LEVEL', 'info'),
+      turso: {
+        url: str('TURSO_DATABASE_URL'),
+        authToken: str('TURSO_AUTH_TOKEN'),
+      },
       server: {
         port: num('PORT', 3000),
         externalUrl: str('RENDER_EXTERNAL_URL'),

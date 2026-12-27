@@ -246,7 +246,7 @@ export async function executeLinkCommand(
     }
 
     const discordUserId = interaction.user.id;
-    const result = linkAccount({
+    const result = await linkAccount(cfg, {
       discordUserId,
       trainerId: String(member.viewer_id),
       trainerName: resolvedName,
