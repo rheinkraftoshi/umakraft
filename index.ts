@@ -3,6 +3,7 @@
 // runs the autonomous agent loop.
 // ─────────────────────────────────────────────────────────────
 
+import dns from 'node:dns';
 import { Logger } from './app-runtime/logger';
 import { EventBus } from './app-runtime/event-bus';
 import { Config } from './app-runtime/config';
@@ -11,6 +12,9 @@ import { DiscordGateway } from './discord/gateway';
 import { AgentLoop } from './agent-loop/loop';
 import { startHealthServer } from './app-runtime/health-server';
 import { startSelfPing } from './app-runtime/self-ping';
+
+// Prefer IPv4 for outbound requests (some hosts lack IPv6 routing).
+dns.setDefaultResultOrder('ipv4first');
 
 const log = Logger('boot');
 const config = Config.load();

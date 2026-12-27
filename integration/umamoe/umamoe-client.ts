@@ -2,6 +2,7 @@
 // API reference: integration/umamoe/uma-moe-endpoint-api.yaml
 
 import { AppConfig } from '../../app-runtime/config';
+import { fetchUmaMoeJson } from './umamoe-http';
 
 export interface CircleMemberFansMonthly {
   id: number;
@@ -70,11 +71,11 @@ export class UmamoeClient {
     if (!circleId) throw new Error('CIRCLE_ID is missing');
 
     const url = `${baseUrl}/api/v4/circles?circle_id=${encodeURIComponent(circleId)}`;
-    const res = await fetch(url, { headers: { 'X-API-Key': apiKey } });
-    if (!res.ok) {
-      const body = await res.text().catch(() => '');
-      throw new Error(`uma.moe circles HTTP ${res.status}${body ? `: ${body}` : ''}`);
-    }
-    return (await res.json()) as CircleResponse;
+    return fetchUmaMoeJson<CircleResponse>(url, {
+      'X-API-Key': apiKey,
+      Accept: 'application/json',
+      'Accept-Encoding': 'identity',
+      'User-Agent': 'Mozilla/5.0 (compatible; Umakraft/1.0; +https://github.com/rheinkraftoshi/umakraft)',
+    });
   }
 }
