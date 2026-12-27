@@ -5,7 +5,7 @@ import {
 } from 'discord.js';
 import type { AppConfig } from '../../app-runtime/config';
 import { Logger } from '../../app-runtime/logger';
-import { UmamoeClient } from '../../integration/umamoe/umamoe-client';
+import { fetchCachedCircle } from '../../integration/umamoe/umamoe-cache';
 import {
   getFanGain,
   type FanGainPeriod,
@@ -94,8 +94,7 @@ export async function executeFanGainCommand(
       return;
     }
 
-    const client = new UmamoeClient(cfg);
-    const { circle, members } = await client.fetchCircle(cfg.umaMoe.circleId);
+    const { circle, members } = await fetchCachedCircle(cfg, cfg.umaMoe.circleId);
     const member = members.find((m) => String(m.viewer_id) === viewerId);
 
     if (!member) {

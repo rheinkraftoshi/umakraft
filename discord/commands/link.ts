@@ -6,8 +6,8 @@ import {
 } from 'discord.js';
 import type { AppConfig } from '../../app-runtime/config';
 import { Logger } from '../../app-runtime/logger';
-import { UmamoeClient } from '../../integration/umamoe/umamoe-client';
 import type { CircleMemberFansMonthly } from '../../integration/umamoe/umamoe-client';
+import { fetchCachedCircle } from '../../integration/umamoe/umamoe-cache';
 import {
   getActiveMembers,
   type ActiveMember,
@@ -58,34 +58,9 @@ export interface LinkAutocompleteChoice {
   value: string;
 }
 
-interface TrainerAutocompleteCache {
-  key: string;
-  expiresAt: number;
-  members: ActiveMember[];
-}
-
-let trainerAutocompleteCache: TrainerAutocompleteCache | null = null;
-
 async function loadTrainerChoices(cfg: AppConfig): Promise<ActiveMember[]> {
-  const now = Date.now();
-  const key = `${cfg.umaMoe.baseUrl}|${cfg.umaMoe.circleId}`;
-  const ttl = cfg.umaMoe.cacheTtlMs;
-
-  if (
-    trainerAutocompleteCache &&
-    trainerAutocompleteCache.key === key &&
-    now < trainerAutocompleteCache.expiresAt
-  ) {
-    return trainerAutocompleteCache.members;
-  }
-
-  const client = new UmamoeClient(cfg);
-  const { members } = await client.fetchCircle(cfg.umaMoe.circleId);
-  const active = getActiveMembers(members);
-  if (ttl > 0) {
-    trainerAutocompleteCache = { key, expiresAt: now + ttl, members: active };
-  }
-  return active;
+  const { members } = await fetchCachedCircle(cfg, cfg.umaMoe.circleId);
+  return getActiveMembers(members);
 }
 
 export function buildLinkAutocompleteChoices(
@@ -188,8 +163,7 @@ export async function executeLinkCommand(
       return;
     }
 
-    const client = new UmamoeClient(cfg);
-    const { circle, members } = await client.fetchCircle(cfg.umaMoe.circleId);
+    const { circle, members } = await fetchCachedCircle(cfg, cfg.umaMoe.circleId);
 
     let member: CircleMemberFansMonthly | undefined;
 

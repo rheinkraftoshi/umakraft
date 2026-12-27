@@ -5,7 +5,7 @@ import {
 } from 'discord.js';
 import type { AppConfig } from '../../app-runtime/config';
 import { Logger } from '../../app-runtime/logger';
-import { UmamoeClient } from '../../integration/umamoe/umamoe-client';
+import { fetchCachedCircle } from '../../integration/umamoe/umamoe-cache';
 import {
   getActiveMembers,
   type ActiveMember,
@@ -58,8 +58,7 @@ export async function executeMembersCommand(
   await interaction.deferReply();
 
   try {
-    const client = new UmamoeClient(cfg);
-    const { circle, members } = await client.fetchCircle(cfg.umaMoe.circleId);
+    const { circle, members } = await fetchCachedCircle(cfg, cfg.umaMoe.circleId);
     const active = getActiveMembers(members);
     const inactive = getInactiveMembers(members);
     const selected = mode === 'inactive' ? inactive : active;

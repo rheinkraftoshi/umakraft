@@ -5,7 +5,7 @@ import {
 } from 'discord.js';
 import type { AppConfig } from '../../app-runtime/config';
 import { Logger } from '../../app-runtime/logger';
-import { UmamoeClient } from '../../integration/umamoe/umamoe-client';
+import { fetchCachedCircle } from '../../integration/umamoe/umamoe-cache';
 import { getCircleStatus } from '../../integration/umamoe/circle-status';
 
 const log = Logger('discord');
@@ -29,8 +29,7 @@ export async function executeCircleCommand(
   await interaction.deferReply();
 
   try {
-    const client = new UmamoeClient(cfg);
-    const data = await client.fetchCircle(cfg.umaMoe.circleId);
+    const data = await fetchCachedCircle(cfg, cfg.umaMoe.circleId);
     const status = getCircleStatus(data);
 
     const rank = status.rank !== null ? `#${formatNumber(status.rank)}` : '—';

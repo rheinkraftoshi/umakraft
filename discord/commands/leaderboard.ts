@@ -5,7 +5,7 @@ import {
 } from 'discord.js';
 import type { AppConfig } from '../../app-runtime/config';
 import { Logger } from '../../app-runtime/logger';
-import { UmamoeClient } from '../../integration/umamoe/umamoe-client';
+import { fetchCachedCircle } from '../../integration/umamoe/umamoe-cache';
 import type { FanGainPeriod } from '../../integration/umamoe/fan-gain';
 import { buildFanLeaderboard } from '../../integration/umamoe/fan-leaderboard';
 
@@ -65,8 +65,7 @@ export async function executeLeaderboardCommand(
   await interaction.deferReply();
 
   try {
-    const client = new UmamoeClient(cfg);
-    const { circle, members } = await client.fetchCircle(cfg.umaMoe.circleId);
+    const { circle, members } = await fetchCachedCircle(cfg, cfg.umaMoe.circleId);
     const board = buildFanLeaderboard(members, period);
 
     if (board.entries.length === 0) {

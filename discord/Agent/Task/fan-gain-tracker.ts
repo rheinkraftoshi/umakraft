@@ -6,9 +6,12 @@ import path from 'node:path';
 import { EmbedBuilder, type Client } from 'discord.js';
 import type { AppConfig } from '../../../app-runtime/config';
 import { Logger } from '../../../app-runtime/logger';
-import { UmamoeClient, type CircleResponse } from '../../../integration/umamoe/umamoe-client';
+import type { CircleResponse } from '../../../integration/umamoe/umamoe-client';
+import { fetchCachedCircle } from '../../../integration/umamoe/umamoe-cache';
 import { getActiveMembers } from '../../../integration/umamoe/members/active-member';
 import { latestRecordedDay } from '../../../integration/umamoe/fan-gain';
+import { readCacheEntry, writeCacheEntry } from '../../../integration/turso/cache-store';
+import { hasTursoConfig } from '../../../integration/turso/turso-client';
 import { sendFanGainTrackerPost } from '../../channel/fan-gain-tracker-channel';
 
 const log = Logger('fan-gain-tracker');
@@ -55,30 +58,41 @@ export async function captureFanGainSnapshot(
   cfg: AppConfig,
   now: Date = new Date(),
 ): Promise<FanGainSnapshot> {
-  const client = new UmamoeClient(cfg);
-  const response = await client.fetchCircle(cfg.umaMoe.circleId);
+  const response = await fetchCachedCircle(cfg, cfg.umaMoe.circleId);
   return snapshotFromCircle(response, now);
 }
 
-function readTrackerState(): FanGainSnapshot | null {
+export function fanGainTrackerCacheKey(circleId: string): string {
+  const normalized = circleId.trim();
+  if (!normalized) throw new Error('circleId is required');
+  return `fan-gain-tracker:${normalized}`;
+}
+
+function parseTrackerSnapshot(value: unknown): FanGainSnapshot | null {
+  if (!value || typeof value !== 'object') return null;
+  const parsed = value as Partial<FanGainSnapshot>;
+  if (
+    typeof parsed.totalFans !== 'number' ||
+    !Number.isFinite(parsed.totalFans) ||
+    typeof parsed.circleId !== 'string' ||
+    typeof parsed.circleName !== 'string' ||
+    typeof parsed.capturedAt !== 'string'
+  ) {
+    return null;
+  }
+  return {
+    circleId: parsed.circleId,
+    circleName: parsed.circleName,
+    totalFans: parsed.totalFans,
+    activeMembers: typeof parsed.activeMembers === 'number' ? parsed.activeMembers : 0,
+    capturedAt: parsed.capturedAt,
+  };
+}
+
+function readLocalTrackerState(): FanGainSnapshot | null {
   try {
     const raw = fs.readFileSync(FAN_GAIN_TRACKER_STATE_PATH, 'utf8');
-    const parsed = JSON.parse(raw) as Partial<FanGainSnapshot>;
-    if (
-      typeof parsed.totalFans !== 'number' ||
-      typeof parsed.circleId !== 'string' ||
-      typeof parsed.circleName !== 'string' ||
-      typeof parsed.capturedAt !== 'string'
-    ) {
-      return null;
-    }
-    return {
-      circleId: parsed.circleId,
-      circleName: parsed.circleName,
-      totalFans: parsed.totalFans,
-      activeMembers: typeof parsed.activeMembers === 'number' ? parsed.activeMembers : 0,
-      capturedAt: parsed.capturedAt,
-    };
+    return parseTrackerSnapshot(JSON.parse(raw));
   } catch (err) {
     if ((err as NodeJS.ErrnoException).code === 'ENOENT') return null;
     log.warn('could not read tracker state; starting fresh:', err);
@@ -86,11 +100,52 @@ function readTrackerState(): FanGainSnapshot | null {
   }
 }
 
-function writeTrackerState(snapshot: FanGainSnapshot): void {
+export async function readTrackerState(cfg: AppConfig): Promise<FanGainSnapshot | null> {
+  const local = readLocalTrackerState();
+  if (local) return local;
+  if (!hasTursoConfig(cfg)) return null;
+
+  try {
+    const key = fanGainTrackerCacheKey(cfg.umaMoe.circleId);
+    const entry = await readCacheEntry<unknown>(cfg, key);
+    if (!entry) return null;
+    const snapshot = parseTrackerSnapshot(entry.value);
+    if (!snapshot) {
+      log.warn(`ignoring invalid tracker state cached in Turso for ${key}`);
+      return null;
+    }
+    return snapshot;
+  } catch (err) {
+    log.warn('could not read tracker state from Turso; starting fresh:', err);
+    return null;
+  }
+}
+
+function writeLocalTrackerState(snapshot: FanGainSnapshot): void {
   fs.mkdirSync(path.dirname(FAN_GAIN_TRACKER_STATE_PATH), { recursive: true });
   const tempPath = `${FAN_GAIN_TRACKER_STATE_PATH}.${process.pid}.tmp`;
   fs.writeFileSync(tempPath, `${JSON.stringify(snapshot, null, 2)}\n`, 'utf8');
   fs.renameSync(tempPath, FAN_GAIN_TRACKER_STATE_PATH);
+}
+
+export async function writeTrackerState(
+  cfg: AppConfig,
+  snapshot: FanGainSnapshot,
+): Promise<void> {
+  try {
+    writeLocalTrackerState(snapshot);
+  } catch (err) {
+    log.warn('could not write local tracker state:', err);
+  }
+
+  if (!hasTursoConfig(cfg)) return;
+  try {
+    await writeCacheEntry(cfg, fanGainTrackerCacheKey(snapshot.circleId), snapshot, {
+      updatedAt: snapshot.capturedAt,
+    });
+  } catch (err) {
+    log.warn('could not mirror tracker state to Turso:', err);
+  }
 }
 
 function formatNumber(value: number): string {
@@ -164,7 +219,7 @@ export class FanGainTracker {
   private async initialize(): Promise<void> {
     try {
       const current = await captureFanGainSnapshot(this.cfg);
-      if (!readTrackerState()) writeTrackerState(current);
+      if (!(await readTrackerState(this.cfg))) await writeTrackerState(this.cfg, current);
     } catch (err) {
       log.warn('initial fan gain snapshot failed:', err);
     }
@@ -193,14 +248,14 @@ export class FanGainTracker {
 
   async postUpdate(now: Date = new Date()): Promise<FanGainSnapshot | null> {
     const current = await captureFanGainSnapshot(this.cfg, now);
-    const previous = readTrackerState();
+    const previous = await readTrackerState(this.cfg);
     const embed = buildFanGainTrackerEmbed(current, previous);
     const sent = await sendFanGainTrackerPost(this.client, this.cfg, { embeds: [embed] });
     if (!sent) {
       log.warn('fan gain tracker post not sent; keeping previous baseline');
       return null;
     }
-    writeTrackerState(current);
+    await writeTrackerState(this.cfg, current);
     return current;
   }
 }
