@@ -2,7 +2,7 @@ import { MessageFlags, type Client, type Interaction } from 'discord.js';
 import type { AppConfig } from '../../app-runtime/config';
 import { Logger } from '../../app-runtime/logger';
 import { executeMembersCommand } from '../commands/members';
-import { executeLinkCommand } from '../commands/link';
+import { executeLinkCommand, handleLinkAutocomplete } from '../commands/link';
 import { executeFanGainCommand } from '../commands/fan-gain';
 import { executeLeaderboardCommand } from '../commands/leaderboard';
 import { executeCircleCommand } from '../commands/circle';
@@ -13,6 +13,15 @@ async function handleInteraction(
   interaction: Interaction,
   cfg: AppConfig,
 ): Promise<void> {
+  if (interaction.isAutocomplete()) {
+    if (interaction.commandName === 'link') {
+      await handleLinkAutocomplete(interaction, cfg);
+    } else {
+      await interaction.respond([]).catch(() => undefined);
+    }
+    return;
+  }
+
   if (!interaction.isChatInputCommand()) return;
 
   const botCommandsChannelId = cfg.discord.botCommandsChannelId;

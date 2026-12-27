@@ -13,14 +13,17 @@ function str(key: string, fallback = ''): string {
   return process.env[key] ?? fallback;
 }
 
+export const DEFAULT_UMAMOE_CIRCLE_ID = '974470619';
+
 export class Config {
   static load() {
+    const circleId = str('CIRCLE_ID').trim() || DEFAULT_UMAMOE_CIRCLE_ID;
     return {
       umaMoe: {
         apiKey: str('UMA_MOE_API_KEY'),
         baseUrl: str('UMA_MOE_BASE_URL', 'https://uma.moe'),
         cacheTtlMs: num('UMA_MOE_CACHE_TTL_MS', 600_000),
-        circleId: str('CIRCLE_ID'),
+        circleId,
       },
       discord: {
         token: str('DISCORD_BOT_TOKEN'),
