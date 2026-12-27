@@ -10,6 +10,7 @@ import {
   getFanGain,
   type FanGainPeriod,
 } from '../../integration/umamoe/fan-gain';
+import { getTrainerIdForDiscordUser } from '../account-links/link-store';
 
 const log = Logger('discord');
 
@@ -31,8 +32,8 @@ export const fanGainCommand = new SlashCommandBuilder()
   .addStringOption((o) =>
     o
       .setName('viewer_id')
-      .setDescription('uma.moe viewer ID')
-      .setRequired(true)
+      .setDescription('uma.moe viewer ID (defaults to your linked trainer)')
+      .setRequired(false)
       .setMinLength(1)
       .setMaxLength(20),
   )
@@ -69,13 +70,25 @@ export async function executeFanGainCommand(
   interaction: ChatInputCommandInteraction,
   cfg: AppConfig,
 ): Promise<void> {
-  const viewerId = interaction.options.getString('viewer_id', true).trim();
+  const viewerIdInput = interaction.options.getString('viewer_id')?.trim() ?? '';
   const period =
     (interaction.options.getString('period') as FanGainPeriod | null) ?? 'daily';
 
   await interaction.deferReply();
 
   try {
+    let viewerId = viewerIdInput;
+    if (!viewerId) {
+      const linkedTrainerId = await getTrainerIdForDiscordUser(cfg, interaction.user.id);
+      if (!linkedTrainerId) {
+        await interaction.editReply(
+          'Please provide a `viewer_id` or link your account first with `/link`.',
+        );
+        return;
+      }
+      viewerId = linkedTrainerId.trim();
+    }
+
     if (!/^\d+$/.test(viewerId)) {
       await interaction.editReply('Please provide a numeric uma.moe viewer ID.');
       return;
