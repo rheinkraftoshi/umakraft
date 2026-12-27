@@ -8,15 +8,27 @@ import { tursoFetch } from './turso-fetch';
 
 const log = Logger('turso');
 const clients = new WeakMap<AppConfig, Client>();
+const duplicateLibsqlPrefix = /^(?:libsql:\/\/){2,}/i;
+
+/** Collapse accidental duplicated `libsql://` prefixes (e.g. from env paste). */
+export function normalizeTursoUrl(raw: string): string {
+  const trimmed = raw.trim();
+  if (!duplicateLibsqlPrefix.test(trimmed)) return trimmed;
+  return trimmed.replace(duplicateLibsqlPrefix, 'libsql://');
+}
 
 export function hasTursoConfig(cfg: AppConfig): boolean {
   return Boolean(cfg.turso.url.trim());
 }
 
 export function createTursoClient(cfg: AppConfig): Client {
-  const url = cfg.turso.url.trim();
+  const rawUrl = cfg.turso.url.trim();
+  const url = normalizeTursoUrl(rawUrl);
   const authToken = cfg.turso.authToken.trim();
   if (!url) throw new Error('TURSO_DATABASE_URL is missing');
+  if (url !== rawUrl) {
+    log.warn('normalized duplicated libsql:// prefix in TURSO_DATABASE_URL');
+  }
 
   return createClient({
     url,
