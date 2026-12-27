@@ -7,6 +7,26 @@ import { getTursoClient } from '../integration/turso/turso-client';
 
 const log = Logger('health');
 
+function inspectTursoUrl(raw: string): Record<string, unknown> {
+  const trimmed = raw.trim();
+  if (!trimmed) return { present: false };
+  const info: Record<string, unknown> = { present: true, length: trimmed.length };
+  try {
+    const url = new URL(trimmed);
+    info.protocol = url.protocol;
+    info.hostname = url.hostname;
+    info.port = url.port || null;
+    info.pathname = url.pathname;
+    info.hasQuery = Boolean(url.search);
+    info.hasCredentials = Boolean(url.username || url.password);
+  } catch {
+    info.parseable = false;
+    info.schemePrefix = trimmed.split(':')[0].slice(0, 30);
+    info.hasSchemeSeparator = trimmed.includes('://');
+  }
+  return info;
+}
+
 export interface HealthServer {
   server: Server;
   port: number;
@@ -65,6 +85,7 @@ export async function startHealthServer(port: number): Promise<HealthServer> {
               commit: process.env.RENDER_GIT_COMMIT ?? null,
               latencyMs: Date.now() - startedAt,
               error: message,
+              tursoUrl: inspectTursoUrl(process.env.TURSO_DATABASE_URL ?? ''),
             }),
           );
         }
