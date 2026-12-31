@@ -6,6 +6,7 @@ import { executeLinkCommand, handleLinkAutocomplete } from '../commands/link';
 import { executeFanGainCommand } from '../commands/fan-gain';
 import { executeLeaderboardCommand } from '../commands/leaderboard';
 import { executeCircleCommand } from '../commands/circle';
+import { executeSetRequiredFansCommand } from '../commands/set-required-fans';
 
 const log = Logger('discord');
 
@@ -57,6 +58,9 @@ async function handleInteraction(
       break;
     case 'circle':
       await executeCircleCommand(interaction, cfg);
+      break;
+    case 'set_required_fans':
+      await executeSetRequiredFansCommand(interaction, cfg);
       break;
   }
 }

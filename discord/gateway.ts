@@ -10,6 +10,7 @@ import { membersCommand } from './commands/members';
 import { fanGainCommand } from './commands/fan-gain';
 import { leaderboardCommand } from './commands/leaderboard';
 import { circleCommand } from './commands/circle';
+import { setRequiredFansCommand } from './commands/set-required-fans';
 import { registerReadyEvent } from './events/ready';
 import { registerMessageCreateEvent } from './events/message-create';
 import { registerInteractionCreateEvent } from './events/interaction-create';
@@ -18,6 +19,7 @@ import { suppressFanGainTrackerMentions } from './channel/fan-gain-tracker-chann
 import { registerDmHandler } from './Agent/communication/Dm/dm';
 import { registerReplyMentionHandler } from './Agent/communication/reply-mention';
 import { FanGainTracker } from './Agent/Task/fan-gain-tracker';
+import { FanGoalReminder } from './Agent/Task/fan-goal-reminder';
 import { closeTursoClient } from '../integration/turso/turso-client';
 
 export class DiscordGateway {
@@ -25,6 +27,7 @@ export class DiscordGateway {
   private client: Client | null = null;
   private rest: REST | null = null;
   private fanGainTracker: FanGainTracker | null = null;
+  private fanGoalReminder: FanGoalReminder | null = null;
 
   constructor(private cfg: AppConfig, private bus: EventBus) {}
 
@@ -67,9 +70,13 @@ export class DiscordGateway {
 
     this.fanGainTracker = new FanGainTracker(this.client, this.cfg);
     this.fanGainTracker.start();
+    this.fanGoalReminder = new FanGoalReminder(this.client, this.cfg);
+    this.fanGoalReminder.start();
   }
 
   async stop(): Promise<void> {
+    this.fanGoalReminder?.stop();
+    this.fanGoalReminder = null;
     this.fanGainTracker?.stop();
     this.fanGainTracker = null;
     await this.client?.destroy();
@@ -86,6 +93,7 @@ export class DiscordGateway {
       fanGainCommand,
       leaderboardCommand,
       circleCommand,
+      setRequiredFansCommand,
     ].map((c) => c.toJSON());
     await this.rest.put(Routes.applicationGuildCommands(appId, this.cfg.discord.guildId), {
       body: commands,
